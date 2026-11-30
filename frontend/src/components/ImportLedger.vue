@@ -1,7 +1,14 @@
 <template>
   <div class="import-entry">
-    <button type="button" class="import-trigger" @click="open"><Upload :size="14" />导入历史账单</button>
-    <p v-if="notice" class="import-notice" role="status">{{ notice }}</p>
+    <button ref="importTrigger" type="button" class="import-trigger" :disabled="busy" @click="open"><Upload :size="14" />导入历史账单</button>
+    <div v-if="notice" class="import-result"><p class="import-notice" role="status">{{ notice }}</p><button v-if="latestBatch?.can_undo" type="button" class="batch-undo" :disabled="busy" @click="requestUndo(latestBatch)"><Undo2 :size="13" />撤销本次导入</button></div>
+    <details class="import-history" @toggle="refreshHistory">
+      <summary>导入记录 <span>最近 20 次</span></summary>
+      <p v-if="historyError" class="error-text" role="alert">{{ historyError }} <button class="batch-undo" :disabled="busy || historyLoading" @click="loadBatches">重试</button></p>
+      <p v-else-if="historyLoading" class="import-history-empty">正在加载导入记录…</p>
+      <p v-else-if="!batches.length" class="import-history-empty">新的批量导入会记录在这里，刷新后仍可撤销。升级前的导入暂不支持按批次撤销。</p>
+      <ul v-if="batches.length" class="import-batches"><li v-for="batch in batches" :key="batch.id"><div><strong>{{ batch.source }}</strong><small>{{ batchDate(batch.created_at) }} · 新增 {{ batch.imported_count }} 笔</small><small v-if="batch.revoked_at">已撤销{{ batch.active_count ? ` · ${batch.active_count} 笔已单独恢复` : '' }}</small><small v-else-if="batch.active_count !== batch.imported_count">账本中剩余 {{ batch.active_count }} 笔</small></div><button v-if="batch.can_undo" class="batch-undo" type="button" :aria-label="`撤销导入：${batch.source} · ${batchDate(batch.created_at)}`" :disabled="busy" @click="requestUndo(batch)">撤销</button><span v-else class="batch-state">{{ batch.revoked_at ? '已撤销' : '均已删除' }}</span></li></ul>
+    </details>
     <div v-if="visible" class="modal-mask" @click.self="close" @keydown.esc.prevent="close">
       <section class="modal-card import-dialog" role="dialog" aria-modal="true" aria-labelledby="import-title">
         <header class="import-heading"><div><h2 id="import-title">导入历史账单</h2><p>普通收支与人情往来，使用同一份模板。</p></div><button type="button" class="import-close" aria-label="关闭导入窗口" :disabled="busy" @click="close"><X :size="20" /></button></header>
@@ -28,12 +35,22 @@
         <p class="import-footnote">仅在确认后写入你的账本。同一来源和外部编号不会重复导入。</p>
       </section>
     </div>
+    <div v-if="pendingUndo" class="modal-mask" @click.self="closeUndo" @keydown="undoKeys">
+      <section ref="undoDialog" class="modal-card import-dialog import-undo-dialog" role="dialog" aria-modal="true" aria-labelledby="undo-import-title">
+        <h2 id="undo-import-title">撤销这次批量导入？</h2>
+        <p class="undo-description">{{ pendingUndo.source }} · {{ batchDate(pendingUndo.created_at) }}</p>
+        <p class="undo-description">将撤销这批仍在账本中的 {{ pendingUndo.active_count }} 笔记录，包括后来编辑过的账单。导入时跳过的重复记录和其他批次不受影响。</p>
+        <p class="undo-description">撤销后可到首页「最近记录 → 已删除」逐笔恢复。</p>
+        <p v-if="undoError" class="error-text" role="alert">{{ undoError }}</p>
+        <footer class="modal-actions"><button ref="undoCancel" type="button" class="secondary-btn" :disabled="busy" @click="closeUndo">取消</button><button type="button" class="primary-btn" :disabled="busy" @click="undoBatch">{{ busy ? '正在撤销…' : '确认撤销本次导入' }}</button></footer>
+      </section>
+    </div>
   </div>
 </template>
 
 <script setup>
-import { onUnmounted, ref } from "vue";
-import { FileJson, Upload, X } from "@lucide/vue";
+import { nextTick, onMounted, onUnmounted, ref, watch } from "vue";
+import { FileJson, Undo2, Upload, X } from "@lucide/vue";
 import { api } from "../services/api";
 const emit = defineEmits(["imported"]);
 const formatExample = `{
@@ -49,11 +66,53 @@ const formatExample = `{
   }]
 }`;
 const visible = ref(false), busy = ref(false), committing = ref(false), filename = ref(""), preview = ref(null), error = ref(""), notice = ref("");
+const batches = ref([]), latestBatch = ref(null), pendingUndo = ref(null), undoError = ref(''), undoCancel = ref(null), undoDialog = ref(null), importTrigger = ref(null), historyError = ref(''), historyLoading = ref(false);
 let documentValue = null;
+let undoTrigger = null;
 function money(value) { return `¥${Number(value || 0).toFixed(2)}`; }
-function open() { visible.value = true; filename.value = ""; preview.value = null; documentValue = null; error.value = ""; notice.value = ""; document.body.style.overflow = "hidden"; }
-function close() { if (busy.value) return; visible.value = false; document.body.style.overflow = ""; }
+function batchDate(value) { return new Date(value).toLocaleString('zh-CN', { month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' }); }
+function open() { if (busy.value) return; visible.value = true; filename.value = ""; preview.value = null; documentValue = null; error.value = ""; }
+function close() { if (busy.value) return; visible.value = false; }
+watch(() => visible.value || !!pendingUndo.value, value => { document.body.style.overflow = value ? 'hidden' : ''; });
+onMounted(loadBatches);
 onUnmounted(() => { document.body.style.overflow = ""; });
+async function loadBatches() {
+  historyLoading.value = true; historyError.value = '';
+  try { batches.value = await api('/api/ledger/import/batches'); }
+  catch (err) { historyError.value = `导入记录加载失败：${err.message}`; }
+  finally { historyLoading.value = false; }
+}
+function refreshHistory(event) { if (event.target.open && !busy.value && !historyLoading.value) loadBatches(); }
+async function requestUndo(batch) {
+  if (busy.value || !batch.can_undo) return;
+  undoTrigger = document.activeElement; pendingUndo.value = batch; undoError.value = '';
+  await nextTick(); undoCancel.value?.focus();
+}
+function closeUndo() { if (busy.value) return; pendingUndo.value = null; undoError.value = ''; undoTrigger?.focus(); }
+function undoKeys(event) {
+  if (event.key === 'Escape') { event.preventDefault(); closeUndo(); }
+  if (event.key !== 'Tab') return;
+  const nodes = [...undoDialog.value.querySelectorAll('button:not(:disabled)')];
+  const first = nodes[0], last = nodes.at(-1);
+  if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last?.focus(); }
+  else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first?.focus(); }
+}
+async function undoBatch() {
+  if (busy.value || !pendingUndo.value) return;
+  busy.value = true; undoError.value = '';
+  try {
+    const result = await api(`/api/ledger/import/batches/${encodeURIComponent(pendingUndo.value.id)}/undo`, { method: 'POST' });
+    if (latestBatch.value?.id === result.batch.id) latestBatch.value = result.batch;
+    pendingUndo.value = null;
+    notice.value = result.revoked_count ? `已撤销本次导入的 ${result.revoked_count} 笔账单，可在最近记录的“已删除”中恢复。` : '这次导入已撤销，没有重复删除账单。';
+    emit('imported');
+    await loadBatches();
+  } catch (err) { undoError.value = err.message; }
+  finally {
+    busy.value = false;
+    if (!pendingUndo.value) { await nextTick(); (undoTrigger?.isConnected ? undoTrigger : importTrigger.value)?.focus(); }
+  }
+}
 async function downloadTemplate() {
   try {
     const template = await api("/api/ledger/import/template");
@@ -80,10 +139,12 @@ async function commit() {
   busy.value = true; committing.value = true; error.value = "";
   try {
     const result = await api("/api/ledger/import?dry_run=false", { method: "POST", body: documentValue });
-    visible.value = false; document.body.style.overflow = "";
+    visible.value = false;
+    latestBatch.value = result.batch || null;
     notice.value = `已导入 ${result.imported_count} 笔账单，跳过 ${result.duplicate_count + result.removed_count} 笔。`;
     emit("imported");
-  } catch (err) { error.value = err.message; }
+    await loadBatches();
+  } catch (err) { error.value = err.message; await loadBatches(); }
   finally { busy.value = false; committing.value = false; }
 }
 </script>
@@ -93,6 +154,22 @@ async function commit() {
 .import-trigger { display: flex; align-items: center; justify-content: center; gap: 6px; width: 100%; border: 0; background: transparent; color: #8b8b98; font-size: 11px; padding: 2px 0; }
 .import-trigger:hover { color: var(--blue); }
 .import-notice { font-size: 11px; color: #6b8a73; line-height: 1.8; margin: 13px 0 0; }
+.import-result { padding: 0 4px; }
+.batch-undo { display: inline-flex; align-items: center; gap: 5px; border: 0; border-radius: 7px; background: transparent; color: var(--blue); font: inherit; font-size: 11px; padding: 7px 4px; cursor: pointer; white-space: nowrap; }
+.batch-undo:hover { background: #0071e308; }
+.batch-undo:disabled { opacity: .5; cursor: wait; }
+.import-history { margin-top: 14px; border: 1px solid #ededf2; border-radius: 11px; background: #fff; }
+.import-history summary { cursor: pointer; padding: 12px; font-size: 11px; color: #6c6c79; }
+.import-history summary span { font-size: 10px; color: #9a9aa7; margin-left: 6px; }
+.import-history-empty { margin: 0; padding: 0 12px 12px; color: #9999a5; font-size: 11px; line-height: 1.8; }
+.import-batches { margin: 0; padding: 0 12px; list-style: none; max-height: 330px; overflow-y: auto; }
+.import-batches li { display: flex; justify-content: space-between; gap: 12px; align-items: center; padding: 13px 0; border-top: 1px solid #f0f0f4; }
+.import-batches li > div { min-width: 0; }
+.import-batches strong { display: block; font-size: 11px; color: #646472; font-weight: 500; overflow-wrap: anywhere; }
+.import-batches small { display: block; margin-top: 5px; font-size: 10px; color: #9c9ca8; line-height: 1.6; }
+.batch-state { font-size: 10px; color: #a2a2ad; white-space: nowrap; }
+.import-undo-dialog h2 { font-size: 20px; }
+.undo-description { font-size: 13px; line-height: 1.9; color: #777785; margin: 15px 0 0; overflow-wrap: anywhere; }
 .import-dialog { width: min(560px, 100%); }
 .import-heading { display: flex; justify-content: space-between; gap: 15px; }
 .import-heading h2 { font-size: 21px; font-weight: 600; color: var(--ink); }

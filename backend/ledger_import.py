@@ -3,17 +3,17 @@ import json
 from datetime import date, datetime, time, timezone
 from decimal import Decimal
 from typing import Literal
-from uuid import NAMESPACE_URL, uuid4, uuid5
+from uuid import NAMESPACE_URL, UUID, uuid4, uuid5
 from zoneinfo import ZoneInfo
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
-from sqlalchemy import select
+from sqlalchemy import case, func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from database import get_db
-from models import LedgerEntry, User, now
+from models import ImportBatch, LedgerEntry, User, now
 from security import current_user
 
 router = APIRouter(prefix="/api/ledger/import", tags=["账单导入"])
@@ -86,6 +86,47 @@ TEMPLATE = {
 def template(user: User = Depends(current_user)):
     return TEMPLATE
 
+
+def public_batch(batch, active_count):
+    return {"id": batch.id, "source": batch.source, "imported_count": batch.imported_count,
+        "created_at": batch.created_at.isoformat(),
+        "revoked_at": batch.revoked_at.isoformat() if batch.revoked_at else None,
+        "active_count": active_count, "can_undo": batch.revoked_at is None and active_count > 0}
+
+
+@router.get("/batches")
+def import_batches(user: User = Depends(current_user), db: Session = Depends(get_db)):
+    batches = db.scalars(select(ImportBatch).where(ImportBatch.user_id == user.id)
+        .order_by(ImportBatch.created_at.desc(), ImportBatch.id.desc()).limit(20)).all()
+    counts = dict(db.execute(select(LedgerEntry.import_batch_id,
+        func.sum(case((LedgerEntry.revoked_at.is_(None), 1), else_=0)))
+        .where(LedgerEntry.user_id == user.id, LedgerEntry.import_batch_id.in_([b.id for b in batches]))
+        .group_by(LedgerEntry.import_batch_id)).all()) if batches else {}
+    return [public_batch(batch, int(counts.get(batch.id, 0))) for batch in batches]
+
+
+@router.post("/batches/{batch_id}/undo")
+def undo_import(batch_id: UUID, user: User = Depends(current_user), db: Session = Depends(get_db)):
+    # Same lock order as import: account, batch, then entries. One transaction.
+    db.scalar(select(User).where(User.id == user.id).with_for_update())
+    batch = db.scalar(select(ImportBatch).where(ImportBatch.id == str(batch_id),
+        ImportBatch.user_id == user.id).with_for_update())
+    if batch is None:
+        raise HTTPException(404, "导入记录不存在")
+    entries = db.scalars(select(LedgerEntry).where(LedgerEntry.user_id == user.id,
+        LedgerEntry.import_batch_id == batch.id).order_by(LedgerEntry.id).with_for_update()).all()
+    revoked_count = 0
+    if batch.revoked_at is None:
+        batch.revoked_at = now().replace(microsecond=0)
+        for entry in entries:
+            if entry.revoked_at is None:
+                entry.revoked_at = batch.revoked_at
+                revoked_count += 1
+    # Retrying a successful undo must not delete records later restored by hand.
+    db.commit()
+    return {"ok": True, "revoked_count": revoked_count,
+        "batch": public_batch(batch, sum(entry.revoked_at is None for entry in entries))}
+
 @router.post("")
 def import_ledger(document: ImportDocument, dry_run: bool = Query(True),
                   user: User = Depends(current_user), db: Session = Depends(get_db)):
@@ -111,12 +152,18 @@ def import_ledger(document: ImportDocument, dry_run: bool = Query(True),
             duplicate += 1
     income = sum((r.amount for r in fresh if r.type == "income"), Decimal(0))
     expense = sum((r.amount for r in fresh if r.type == "expense"), Decimal(0))
+    batch = None
     if not dry_run:
+        if fresh:
+            batch = ImportBatch(id=str(uuid4()), user_id=user.id, source=document.source,
+                imported_count=len(fresh), created_at=now().replace(microsecond=0))
+            db.add(batch)
+            db.flush()
         for record in fresh:
             db.add(LedgerEntry(id=str(uuid4()), user_id=user.id, client_id=identity(document.source, record.external_id),
                 type=record.type, amount_cents=int(record.amount * 100), category=record.category, note=record.note,
                 counterparty=record.counterparty, event=record.event, import_source=document.source,
-                external_id=record.external_id, occurred_at=occurred(record), added_at=now()))
+                external_id=record.external_id, occurred_at=occurred(record), added_at=now(), import_batch_id=batch.id))
         try:
             db.commit()
         except IntegrityError:
@@ -126,4 +173,5 @@ def import_ledger(document: ImportDocument, dry_run: bool = Query(True),
         "total_count": len(document.records), "new_count": len(fresh), "duplicate_count": duplicate,
         "removed_count": removed, "imported_count": 0 if dry_run else len(fresh),
         "income": float(income), "expense": float(expense),
+        "batch": public_batch(batch, len(fresh)) if batch else None,
         "preview": [r.model_dump(mode="json") for r in fresh[:20]]}
