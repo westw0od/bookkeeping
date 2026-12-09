@@ -50,34 +50,43 @@ TOOL = {"type": "function", "function": {"name": "query_ledger",
     "description": "只读查询本人未删除的账单。可按往来人、收支、分类、日期或关键词过滤，返回精确汇总和部分明细。没有记录只表示当前账本没有匹配记录。",
     "parameters": LedgerFilter.model_json_schema()}}
 
-def query_ledger(db, user_id, filters):
-    clauses = [LedgerEntry.user_id == user_id, LedgerEntry.revoked_at.is_(None)]
+def filter_conditions(filters, entry=LedgerEntry):
+    clauses = []
     if filters.type != "all":
-        clauses.append(LedgerEntry.type == filters.type)
+        clauses.append(entry.type == filters.type)
     if filters.category:
-        clauses.append(LedgerEntry.category == filters.category)
+        clauses.append(entry.category == filters.category)
     if filters.person:
-        clauses.append(or_(LedgerEntry.counterparty.contains(filters.person, autoescape=True),
-                           LedgerEntry.note.contains(filters.person, autoescape=True)))
+        clauses.append(or_(entry.counterparty.contains(filters.person, autoescape=True),
+                           entry.note.contains(filters.person, autoescape=True)))
     if filters.keyword:
         clauses.append(or_(*[column.contains(filters.keyword, autoescape=True) for column in
-            [LedgerEntry.note, LedgerEntry.counterparty, LedgerEntry.event, LedgerEntry.category]]))
+            [entry.note, entry.counterparty, entry.event, entry.category]]))
     for value, end in [(filters.start_date, False), (filters.end_date, True)]:
         if value:
             boundary = datetime.combine(value + timedelta(days=1) if end else value, time.min,
                                         tzinfo=ZoneInfo("Asia/Shanghai")).astimezone(timezone.utc)
-            clauses.append(LedgerEntry.occurred_at < boundary if end else LedgerEntry.occurred_at >= boundary)
+            clauses.append(entry.occurred_at < boundary if end else entry.occurred_at >= boundary)
+    return clauses
+
+def owned_conditions(user_id):
+    return [LedgerEntry.user_id == user_id, LedgerEntry.revoked_at.is_(None)]
+
+def query_ledger(db, user_id, filters, *, largest_first=False, include_cents=False):
+    clauses = owned_conditions(user_id) + filter_conditions(filters)
     totals = db.execute(select(func.count(LedgerEntry.id).label("matched_count"),
         func.sum(case((LedgerEntry.type == "income", LedgerEntry.amount_cents), else_=0)).label("income"),
         func.sum(case((LedgerEntry.type == "expense", LedgerEntry.amount_cents), else_=0)).label("expense"))
         .where(*clauses)).one()
     income, expense = int(totals.income or 0), int(totals.expense or 0)
+    order = [LedgerEntry.amount_cents.desc()] if largest_first else []
     rows = db.scalars(select(LedgerEntry).where(*clauses)
-        .order_by(LedgerEntry.occurred_at.desc(), LedgerEntry.id).limit(filters.limit)).all()
+        .order_by(*order, LedgerEntry.occurred_at.desc(), LedgerEntry.id).limit(filters.limit)).all()
     records = [{"id": r.id, "type": r.type, "category": r.category, "amount": float(Decimal(r.amount_cents) / 100),
         "createdAt": r.occurred_at.isoformat(), "note": r.note[:300], "counterparty": r.counterparty,
         "event": r.event} for r in rows]
-    return {"matched_count": totals.matched_count, "income": income / 100, "expense": expense / 100,
+    return {**({"income_cents": income, "expense_cents": expense} if include_cents else {}),
+        "matched_count": totals.matched_count, "income": income / 100, "expense": expense / 100,
         "balance": (income - expense) / 100, "records": records, "truncated": totals.matched_count > len(rows)}
 
 def step_label(filters):

@@ -20,7 +20,10 @@ async def call_chat_message(messages, config, vision=False, tools=None, tool_cho
             headers={"Authorization": "Bearer " + config["api_key"]}, json=payload)
         response.raise_for_status()
         try:
-            message = response.json()["choices"][0]["message"]
+            data = response.json()
+            if config.get("usage_hook"):
+                config["usage_hook"](data.get("usage") or {})
+            message = data["choices"][0]["message"]
             if not isinstance(message, dict):
                 raise ValueError()
             return message

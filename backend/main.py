@@ -28,6 +28,7 @@ from security import current_user, new_session, normalize_username, password_has
 from ai import call_chat_completion, parse_json_object, ai_extract_transaction
 from key_management import active_config, cipher, router as keys_router
 from ledger_import import router as import_router
+from ledger_assistant import router as assistant_router
 from query_agent import router as query_router
 from app_releases import router as releases_router, current_apk, ARTIFACTS
 
@@ -48,6 +49,7 @@ app = FastAPI(title="记账 Bookkeeping", version="2.0.0", lifespan=lifespan)
 app.include_router(keys_router)
 app.include_router(import_router)
 app.include_router(query_router)
+app.include_router(assistant_router)
 app.include_router(releases_router)
 app.add_middleware(CORSMiddleware,
     allow_origins=[x.strip() for x in os.getenv("CORS_ORIGINS", "http://localhost:5173,http://127.0.0.1:5173,https://localhost,http://localhost,capacitor://localhost").split(",")],
