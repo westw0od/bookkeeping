@@ -1,0 +1,132 @@
+{
+  "rows": [
+    {
+      "key": "gift",
+      "day": "2026-09-01",
+      "cents": 120000,
+      "category": "人情",
+      "type": "expense",
+      "person": "小王",
+      "owner": "alice",
+      "removed": false,
+      "note": ""
+    },
+    {
+      "key": "meal-o",
+      "day": "2026-10-31T23:59:59+08:00",
+      "cents": 10000,
+      "category": "饮食",
+      "type": "expense",
+      "person": "",
+      "owner": "alice",
+      "removed": false,
+      "note": ""
+    },
+    {
+      "key": "meal-n1",
+      "day": "2026-11-01T00:00:00+08:00",
+      "cents": 20000,
+      "category": "饮食",
+      "type": "expense",
+      "person": "",
+      "owner": "alice",
+      "removed": false,
+      "note": ""
+    },
+    {
+      "key": "meal-n2",
+      "day": "2026-11-10",
+      "cents": 3000,
+      "category": "饮食",
+      "type": "expense",
+      "person": "",
+      "owner": "alice",
+      "removed": false,
+      "note": ""
+    },
+    {
+      "key": "ride-o",
+      "day": "2026-10-01",
+      "cents": 7000,
+      "category": "出行",
+      "type": "expense",
+      "person": "",
+      "owner": "alice",
+      "removed": false,
+      "note": ""
+    },
+    {
+      "key": "shop-n",
+      "day": "2026-11-10",
+      "cents": 5000,
+      "category": "购物",
+      "type": "expense",
+      "person": "",
+      "owner": "alice",
+      "removed": false,
+      "note": ""
+    },
+    {
+      "key": "income-n",
+      "day": "2026-11-12",
+      "cents": 30000,
+      "category": "人情",
+      "type": "income",
+      "person": "小王",
+      "owner": "alice",
+      "removed": false,
+      "note": ""
+    },
+    {
+      "key": "removed",
+      "day": "2026-11-12",
+      "cents": 99999,
+      "category": "饮食",
+      "type": "expense",
+      "person": "",
+      "owner": "alice",
+      "removed": true,
+      "note": ""
+    },
+    {
+      "key": "other-user",
+      "day": "2026-11-13",
+      "cents": 88888,
+      "category": "饮食",
+      "type": "expense",
+      "person": "",
+      "owner": "bob",
+      "removed": false,
+      "note": ""
+    },
+    {
+      "key": "penny",
+      "day": "2026-12-01",
+      "cents": 1,
+      "category": "其他",
+      "type": "expense",
+      "person": "",
+      "owner": "alice",
+      "removed": false,
+      "note": "返场%"
+    },
+    {
+      "key": "penny2",
+      "day": "2026-12-01",
+      "cents": 2,
+      "category": "其他",
+      "type": "expense",
+      "person": "",
+      "owner": "alice",
+      "removed": false,
+      "note": "返场优惠"
+    }
+  ],
+  "series": {
+    "month": "2025-08",
+    "count": 1005,
+    "cents": 1,
+    "category": "饮食",
+    "owner": "alice"
+  }
+}

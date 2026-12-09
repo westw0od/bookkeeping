@@ -1,0 +1,218 @@
+{
+  "mode": "scripted_tool_replay",
+  "ledger_rows": 1016,
+  "turns": 26,
+  "passed_turns": 26,
+  "scenarios": 12,
+  "passed_scenarios": 12,
+  "results": [
+    {
+      "scenario": "gift-and-revision",
+      "split": "dev",
+      "turn": 1,
+      "pass": true,
+      "correct_tools": true,
+      "errors": []
+    },
+    {
+      "scenario": "gift-and-revision",
+      "split": "dev",
+      "turn": 2,
+      "pass": true,
+      "correct_tools": true,
+      "errors": []
+    },
+    {
+      "scenario": "gift-and-revision",
+      "split": "dev",
+      "turn": 3,
+      "pass": true,
+      "correct_tools": true,
+      "errors": []
+    },
+    {
+      "scenario": "compare-drill-exclude",
+      "split": "holdout",
+      "turn": 1,
+      "pass": true,
+      "correct_tools": true,
+      "errors": []
+    },
+    {
+      "scenario": "compare-drill-exclude",
+      "split": "holdout",
+      "turn": 2,
+      "pass": true,
+      "correct_tools": true,
+      "errors": []
+    },
+    {
+      "scenario": "compare-drill-exclude",
+      "split": "holdout",
+      "turn": 3,
+      "pass": true,
+      "correct_tools": true,
+      "errors": []
+    },
+    {
+      "scenario": "missing-amount",
+      "split": "holdout",
+      "turn": 1,
+      "pass": true,
+      "correct_tools": true,
+      "errors": []
+    },
+    {
+      "scenario": "missing-amount",
+      "split": "holdout",
+      "turn": 2,
+      "pass": true,
+      "correct_tools": true,
+      "errors": []
+    },
+    {
+      "scenario": "income-expense",
+      "split": "dev",
+      "turn": 1,
+      "pass": true,
+      "correct_tools": true,
+      "errors": []
+    },
+    {
+      "scenario": "income-expense",
+      "split": "dev",
+      "turn": 2,
+      "pass": true,
+      "correct_tools": true,
+      "errors": []
+    },
+    {
+      "scenario": "month-boundaries",
+      "split": "dev",
+      "turn": 1,
+      "pass": true,
+      "correct_tools": true,
+      "errors": []
+    },
+    {
+      "scenario": "month-boundaries",
+      "split": "dev",
+      "turn": 2,
+      "pass": true,
+      "correct_tools": true,
+      "errors": []
+    },
+    {
+      "scenario": "new-and-vanished-categories",
+      "split": "holdout",
+      "turn": 1,
+      "pass": true,
+      "correct_tools": true,
+      "errors": []
+    },
+    {
+      "scenario": "new-and-vanished-categories",
+      "split": "holdout",
+      "turn": 2,
+      "pass": true,
+      "correct_tools": true,
+      "errors": []
+    },
+    {
+      "scenario": "many-rows",
+      "split": "holdout",
+      "turn": 1,
+      "pass": true,
+      "correct_tools": true,
+      "errors": []
+    },
+    {
+      "scenario": "many-rows",
+      "split": "holdout",
+      "turn": 2,
+      "pass": true,
+      "correct_tools": true,
+      "errors": []
+    },
+    {
+      "scenario": "literal-percent",
+      "split": "dev",
+      "turn": 1,
+      "pass": true,
+      "correct_tools": true,
+      "errors": []
+    },
+    {
+      "scenario": "literal-percent",
+      "split": "dev",
+      "turn": 2,
+      "pass": true,
+      "correct_tools": true,
+      "errors": []
+    },
+    {
+      "scenario": "unmatched",
+      "split": "dev",
+      "turn": 1,
+      "pass": true,
+      "correct_tools": true,
+      "errors": []
+    },
+    {
+      "scenario": "unmatched",
+      "split": "dev",
+      "turn": 2,
+      "pass": true,
+      "correct_tools": true,
+      "errors": []
+    },
+    {
+      "scenario": "draft-outside-scope",
+      "split": "holdout",
+      "turn": 1,
+      "pass": true,
+      "correct_tools": true,
+      "errors": []
+    },
+    {
+      "scenario": "draft-outside-scope",
+      "split": "holdout",
+      "turn": 2,
+      "pass": true,
+      "correct_tools": true,
+      "errors": []
+    },
+    {
+      "scenario": "isolated-empty-period",
+      "split": "holdout",
+      "turn": 1,
+      "pass": true,
+      "correct_tools": true,
+      "errors": []
+    },
+    {
+      "scenario": "isolated-empty-period",
+      "split": "holdout",
+      "turn": 2,
+      "pass": true,
+      "correct_tools": true,
+      "errors": []
+    },
+    {
+      "scenario": "independent-clarification",
+      "split": "dev",
+      "turn": 1,
+      "pass": true,
+      "correct_tools": true,
+      "errors": []
+    },
+    {
+      "scenario": "independent-clarification",
+      "split": "dev",
+      "turn": 2,
+      "pass": true,
+      "correct_tools": true,
+      "errors": []
+    }
+  ]
+}
