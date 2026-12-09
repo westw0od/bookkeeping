@@ -234,3 +234,21 @@ $bookkeepingTunnel = Get-Content -Raw .local/tunnel.json | ConvertFrom-Json
 ```
 
 正式部署可在拥有稳定公网入口后配置 ACME 自动续期。Let's Encrypt 已支持短期 IP 地址证书，但仍需可验证的公网入口及自动续期，临时平台地址不由本项目控制证书签发者。
+
+## 单 Agent 账本助手
+
+首页「账本助手」支持连续提问，通过 `POST /api/agent/chat` 使用三个工具：
+
+- `draft_entry` 生成、修改或取消一张待确认草稿。确认按钮沿用账本写入接口和同一客户端 UUID。修改金额后会重新计算匹配范围内的预计合计。
+- `query_ledger` 按当前账号查询有效账单，支持金额排序和有限明细，汇总覆盖全部匹配记录。
+- `compare_spending` 在数据库中按分类比较两个北京时间日期段。响应含两期总额、各类差额（整数分）和临时排除的明细 ID。
+
+可试「今天给小王婚礼随了800，帮我记一下，算上这笔今年共给他多少？」→「改成600」。或「今年11月比10月多花在哪？」→「餐饮最大的哪几笔？」→「临时去掉最大那笔再比」。
+
+后续请求在 `{question, context}` 中带回上次返回的加密上下文。服务端校验账号归属，使用最近两轮问答、筛选条件和有限的账单引用。草稿按账号和服务器保存在当前设备。每次请求最多四轮工具调用、六次工具执行和一次最终总结，总等待上限 60 秒。原有只读 `/api/agent/query` 继续兼容旧客户端。
+
+### 合成数据与评测
+
+安装后端依赖后执行 `python backend/evals/run.py`。固定账本见 `backend/evals/ledger.json`，包含一组 1,005 条连续小额交易，以及两个账号、已撤销记录和上海时区的月界样例。`backend/evals/scenarios.json` 给出各轮输入、预期工具集合、期望金额/草稿状态与回放调用。固定评测日期为 2026-12-09，测试使用独立的内存 SQLite 账本。
+
+默认模式按标注回放工具调用，验证工具输出和跨轮状态。设置环境变量 `BOOKKEEPING_EVAL_KEY`，执行 `python backend/evals/run.py --live --provider sdu --model SDU-AI/DeepSeek-V4-Flash --split holdout` 可单独评测真实模型。真实模式只向模型提供场景问题和正常工具结果，报告逐题结果、精确工具匹配率、全会话通过数、调用次数、中位/P95 耗时，以及供应商实际报告的 Token。金额文本检查仅覆盖标注的关键数字；解释是否有充分账单依据仍需审阅。MySQL 下的确认、重试和账号隔离另见 `backend/tests/test_ledger_assistant.py`。
