@@ -35,7 +35,7 @@
         :advice="report.advice" :error="aiError" @confirm="saveAiRecords" @discard="closeReport" />
     </section>
 
-    <LedgerQuery v-model="ledgerAnswer" :enabled="features.text_ai" :ledger-version="JSON.stringify(records)" />
+    <LedgerQuery @saved="onImported" v-model="ledgerAnswer" :enabled="features.text_ai" :ledger-version="JSON.stringify(records)" />
 
     </div>
     <aside class="overview-aside">
