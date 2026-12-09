@@ -56,12 +56,15 @@ async function setup(page, options = {}) {
     }
     return route.fulfill({ json: state.active });
   });
-  await page.route("**/api/agent/query", async route => {
+  await page.route("**/api/agent/chat", async route => {
     state.questions.push(route.request().postDataJSON());
-    return route.fulfill({ json: { agent: true, summary: "当前账本有两笔与张三的人情往来：付出礼金500元，收到300元。", query_count: 2, matched_count: 2,
-      income: 300, expense: 500, balance: -200, truncated: false, limit_reached: false,
-      steps: [{ round: 1, label: "张三 · 人情 · 今年", status: "ok", matched_count: 0 }, { round: 2, label: "张三 · 人情", status: "ok", matched_count: 2 }],
-      records: importFile.records.map((row, index) => ({ ...row, id: `query-${index}`, createdAt: row.date + "T12:00:00+08:00" })) } });
+    return route.fulfill({ json: {
+      context: "context-" + state.questions.length, draft: null,
+      summary: "当前账本有两笔与张三的人情往来：付出礼金500元，收到300元。",
+      steps: [{ tool: "query_ledger", status: "ok" }],
+      query: { matched_count: 2, income: 300, expense: 500, balance: -200, truncated: false,
+        records: importFile.records.map((row, index) => ({ ...row, id: `query-${index}`, createdAt: row.date + "T12:00:00+08:00" })) }
+    } });
   });
   await page.goto("/#/");
   await expect(page.getByRole("heading", { name: "最近记录", exact: true })).toBeVisible();
@@ -124,15 +127,52 @@ test("JSON import previews relationship records before committing and refreshes 
 
 test("agent query calls the server and displays the query loop and authoritative totals", async ({ page }) => {
   const state = await setup(page);
-  const query = page.getByRole("region", { name: "账本查询", exact: true });
-  await query.getByRole("textbox", { name: "查询账本问题" }).fill("我和张三有没有人情往来？");
-  await query.getByRole("button", { name: "查询账本", exact: true }).click();
+  const query = page.getByRole("region", { name: "账本助手", exact: true });
+  await query.getByRole("textbox", { name: "账本助手问题" }).fill("我和张三有没有人情往来？");
+  await query.getByRole("button", { name: "发送", exact: true }).click();
   await expect(query.getByText("当前账本有两笔与张三的人情往来：付出礼金500元，收到300元。", { exact: true })).toBeVisible();
-  expect(state.questions).toEqual([{ question: "我和张三有没有人情往来？" }]);
+  expect(state.questions).toEqual([{ question: "我和张三有没有人情往来？", context: null }]);
   await query.locator("summary").click();
-  await expect(query.getByText("找到 2 笔记录", { exact: true })).toBeVisible();
+  await expect(query.getByText("查账 · 完成", { exact: true })).toBeVisible();
   await expect(query.getByText("¥500.00", { exact: true }).first()).toBeVisible();
+  await query.getByRole("textbox").fill("那今年呢？");
+  await query.getByRole("button", { name: "发送" }).click();
+  await expect.poll(() => state.questions.length).toBe(2);
+  expect(state.questions[1]).toEqual({ question: "那今年呢？", context: "context-1" });
   await query.screenshot({ path: artifact("ledger-agent-result.png") });
+});
+
+test("assistant preserves the pending UUID through revision, reload and failed confirmation", async ({ page }) => {
+  await setup(page);
+  const draft = { id: "f202b050-0000-4000-a000-000000000001", amount: "800.00", type: "expense",
+    category: "人情", counterparty: "小王", event: "婚礼", note: "", createdAt: "2026-12-09T12:00:00+08:00" };
+  const writes = [];
+  await page.route("**/api/agent/chat", async route => {
+    const next = route.request().postDataJSON().context === "pending";
+    await route.fulfill({ json: { context: next ? "revised" : "pending", draft: { ...draft, amount: next ? "600.00" : "800.00" },
+      summary: "请核对草稿。", steps: [{ tool: "draft_entry", status: "ok" }] } });
+  });
+  await page.route("**/api/ledger", async route => {
+    if (route.request().method() !== "POST") return route.fallback();
+    writes.push(route.request().postDataJSON());
+    return writes.length === 1 ? route.fulfill({ status: 503, json: { detail: "稍后重试" } })
+      : route.fulfill({ json: writes[1] });
+  });
+  const panel = page.getByRole("region", { name: "账本助手" });
+  await panel.getByRole("textbox").fill("给小王随礼800");
+  await panel.getByRole("button", { name: "发送" }).click();
+  await expect(panel.getByText("待确认支出 · ¥800.00")).toBeVisible();
+  await page.reload();
+  await expect(panel.getByText("待确认支出 · ¥800.00")).toBeVisible();
+  await panel.getByRole("textbox").fill("改成600");
+  await panel.getByRole("button", { name: "发送" }).click();
+  await expect(panel.getByText("待确认支出 · ¥600.00")).toBeVisible();
+  expect(writes).toEqual([]);
+  await panel.getByRole("button", { name: "确认记账" }).click();
+  await expect(panel.getByRole("alert")).toHaveText("稍后重试");
+  await panel.getByRole("button", { name: "确认记账" }).click();
+  await expect(panel.getByRole("status")).toHaveText("已确认记账。");
+  expect(writes).toEqual([[{ ...draft, amount: "600.00" }], [{ ...draft, amount: "600.00" }]]);
 });
 
 async function importHistory(page) {
