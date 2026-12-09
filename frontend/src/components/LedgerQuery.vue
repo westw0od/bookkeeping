@@ -1,65 +1,118 @@
 <template>
-  <section class="query-panel" aria-label="账本查询">
-    <div class="section-head"><h2>查询账本</h2><span class="query-agent-badge"><Sparkles :size="12" />AI 查询</span></div>
-    <form class="query-row" @submit.prevent="ask"><input v-model.trim="question" :disabled="busy" maxlength="1000" placeholder="我和张三有过哪些人情往来？" aria-label="查询账本问题" /><button class="primary-btn" aria-label="查询账本" :disabled="busy || !enabled || !question"><LoaderCircle v-if="busy" class="query-spin" :size="16" /><Search v-else :size="16" /><span>{{ busy ? '查询中' : '查询' }}</span></button></form>
-    <p v-if="!enabled" class="query-helper">连接默认 API Key 后，可以直接询问账本中的收支与人情往来。</p>
-    <p v-if="busy" class="query-helper" role="status">正在理解问题、查询账本并整理结果…</p>
+  <section class="query-panel" aria-label="账本助手">
+    <div class="section-head"><h2>账本助手</h2><button v-if="context && !draft" class="text-button" :disabled="busy" @click="reset">新对话</button></div>
+    <form class="query-row" @submit.prevent="ask">
+      <input v-model.trim="question" :disabled="busy" maxlength="1000" placeholder="记一笔礼金，或比较两个月的支出" aria-label="账本助手问题" />
+      <button class="primary-btn" :disabled="busy || !enabled || !question">{{ busy ? '处理中…' : '发送' }}</button>
+    </form>
+    <p v-if="!enabled" class="query-helper">添加支持工具调用的默认 API Key 后可使用助手。</p>
     <p v-if="error" class="error-text" role="alert">{{ error }}</p>
+    <p v-if="draftError" class="error-text" role="alert">{{ draftError }}</p>
+    <p v-if="notice" role="status">{{ notice }}</p>
     <div v-if="answer" class="ledger-answer">
       <p class="query-answer-text">{{ answer.summary }}</p>
-      <details class="query-steps"><summary><ListChecks :size="14" />执行过程 · {{ answer.query_count }} 轮查询<ChevronDown :size="13" /></summary><ol><li v-for="(step, index) in answer.steps" :key="index"><span>{{ index + 1 }}</span><div><strong>{{ step.label }}</strong><small>{{ step.status === 'error' ? '查询条件需要修正' : `找到 ${step.matched_count} 笔记录` }}</small></div></li></ol></details>
-      <p class="query-scope">{{ answer.query_count > 1 ? '最后一轮查询' : '本次查询' }}匹配 {{ answer.matched_count }} 笔账单</p>
-      <div class="report-metrics query-metrics"><div><span>收入</span><strong class="income-text">{{ money(answer.income) }}</strong></div><div><span>支出</span><strong class="expense-text">{{ money(answer.expense) }}</strong></div><div><span>结余</span><strong :class="answer.balance >= 0 ? 'income-text' : 'expense-text'">{{ money(answer.balance) }}</strong></div></div>
-      <ul class="record-list compact-list"><li v-for="record in answer.records" :key="record.id"><span>{{ record.counterparty || record.category }}{{ record.event ? ` · ${record.event}` : '' }}</span><b :class="record.type === 'income' ? 'income-text' : 'expense-text'">{{ record.type === 'income' ? '+' : '−' }}{{ money(record.amount) }}</b><small>{{ formatDateTime(record.createdAt) }}{{ record.note ? ` · ${record.note}` : '' }}</small></li><li v-if="!answer.records.length" class="empty-item">当前账本未找到匹配记录</li></ul>
-      <p v-if="answer.truncated" class="query-helper">仅展示最近 {{ answer.records.length }} 笔明细，以上汇总包含全部 {{ answer.matched_count }} 笔。</p>
-      <p v-if="answer.limit_reached" class="query-helper">已完成本次最多 3 轮查询，可补充姓名或日期后重新提问。</p>
+      <details v-if="answer.steps.length"><summary>执行步骤 · {{ answer.steps.length }}</summary>
+        <ol><li v-for="(step, i) in answer.steps" :key="i">{{ toolNames[step.tool] || '未知工具' }} · {{ step.status === 'ok' ? '完成' : '参数待修正' }}</li></ol>
+      </details>
+      <template v-if="answer.query">
+        <p>匹配 {{ answer.query.matched_count }} 笔 · 收入 {{ money(answer.query.income) }} · 支出 {{ money(answer.query.expense) }} · 结余 {{ money(answer.query.balance) }}</p>
+        <ul class="record-list compact-list"><li v-for="row in answer.query.records" :key="row.id"><span>{{ row.counterparty || row.category }} {{ row.event }}</span><b>{{ money(row.amount) }}</b><small>{{ formatDateTime(row.createdAt) }} {{ row.note }}</small></li></ul>
+        <p v-if="answer.query.truncated">仅显示 {{ answer.query.records.length }} 笔明细，统计包含全部匹配账单。</p>
+      </template>
+      <template v-if="answer.comparison">
+        <p>基期 {{ period(answer.comparison.baseline) }} · 本期 {{ period(answer.comparison.current) }}</p>
+        <p v-if="answer.comparison.exclude_id">已临时排除选中的一笔账单。</p>
+        <table><thead><tr><th>支出分类</th><th>基期</th><th>本期</th><th>变化</th></tr></thead>
+          <tbody><tr v-for="row in answer.comparison.categories" :key="row.category"><th>{{ row.category }}</th><td>{{ cents(row.baseline_cents) }}</td><td>{{ cents(row.current_cents) }}</td><td>{{ cents(row.delta_cents) }}</td></tr></tbody>
+          <tfoot><tr><th>合计</th><td>{{ cents(answer.comparison.baseline_cents) }}</td><td>{{ cents(answer.comparison.current_cents) }}</td><td>{{ cents(answer.comparison.delta_cents) }}</td></tr></tfoot>
+        </table>
+      </template>
+      <p v-if="answer.projection">已入账{{ answer.projection.type === 'income' ? '收入' : '支出' }} {{ cents(answer.projection.booked_cents) }} · 含草稿预计 {{ cents(answer.projection.projected_cents) }}</p>
+    </div>
+    <div v-if="draft" class="ledger-answer">
+      <strong>待确认{{ draft.type === 'expense' ? '支出' : '收入' }} · {{ money(draft.amount) }}</strong>
+      <p>{{ draft.createdAt.slice(0, 10) }} · {{ draft.category }} {{ draft.counterparty }} {{ draft.event }} {{ draft.note }}</p>
+      <button class="primary-btn" :disabled="busy" @click="confirmDraft">确认记账</button>
+      <button class="text-button" :disabled="busy" @click="reset">放弃草稿并结束对话</button>
     </div>
   </section>
 </template>
 
 <script setup>
 import { onUnmounted, ref, watch } from "vue";
-import { ChevronDown, ListChecks, LoaderCircle, Search, Sparkles } from "@lucide/vue";
-import { api } from "../services/api";
+import { api, currentUser } from "../services/api";
+import { deleteDraft, draftError, readDraft, saveDraft } from "../services/drafts";
 import { formatDateTime } from "../services/storage";
+
 const props = defineProps({ enabled: Boolean, ledgerVersion: { type: String, default: "" } });
+const emit = defineEmits(["saved"]);
 const answer = defineModel({ default: null });
-const question = ref(""), busy = ref(false), error = ref("");
-let generation = 0, controller;
-function invalidate() { generation++; controller?.abort(); busy.value = false; error.value = ""; answer.value = null; }
-watch(() => props.ledgerVersion, invalidate);
-onUnmounted(invalidate);
-function money(value) { return `¥${Number(value || 0).toFixed(2)}`; }
+const slot = "ledger-assistant", owner = currentUser.value?.id;
+const restored = readDraft(slot)?.data;
+const context = ref(restored?.context || null), draft = ref(restored?.draft || null);
+const question = ref(""), busy = ref(false), error = ref(""), notice = ref("");
+const toolNames = { draft_entry: "记账草稿", query_ledger: "查账", compare_spending: "分类对比" };
+const money = value => '¥' + Number(value).toFixed(2);
+const cents = value => money(value / 100);
+const period = value => value.start + " 至 " + value.end;
+let controller;
+
+function reset() {
+  context.value = null;
+  draft.value = null;
+  answer.value = null;
+  error.value = notice.value = "";
+  deleteDraft(slot, owner);
+}
+watch(() => props.ledgerVersion, () => { answer.value = null; controller?.abort(); });
+watch(() => readDraft(slot), item => {
+  if (item) { context.value = item.data.context; draft.value = item.data.draft; }
+  else if (draft.value) { draft.value = null; context.value = null; answer.value = null; }
+});
+onUnmounted(() => controller?.abort());
+
 async function ask() {
   if (busy.value || !question.value || !props.enabled) return;
-  const current = ++generation;
-  const currentController = new AbortController();
-  controller = currentController;
-  const timeout = setTimeout(() => currentController.abort(), 70000);
-  busy.value = true; error.value = ""; answer.value = null;
+  busy.value = true;
+  error.value = notice.value = "";
+  controller = new AbortController();
+  const timeout = setTimeout(() => controller?.abort(), 70000);
   try {
-    const result = await api("/api/agent/query", { method: "POST", body: { question: question.value }, signal: currentController.signal });
-    if (current === generation) answer.value = result;
-  } catch (err) { if (current === generation) error.value = err.message; }
-  finally { clearTimeout(timeout); if (current === generation) busy.value = false; }
+    const result = await api("/api/agent/chat", { method: "POST", signal: controller.signal,
+      body: { question: question.value, context: context.value } });
+    if (controller.signal.aborted || owner !== currentUser.value?.id) return;
+    answer.value = result;
+    context.value = result.context;
+    draft.value = result.draft;
+    if (draft.value) {
+      saveDraft(slot, { draft: draft.value, context: context.value }, { kind: "ai", title: "账本助手 · " + draft.value.category, path: "/" }, owner);
+    } else deleteDraft(slot, owner);
+    question.value = "";
+  } catch (err) { if (!controller.signal.aborted) error.value = err.message; else error.value = "请求已中断，请重试。"; }
+  finally { clearTimeout(timeout); busy.value = false; controller = null; }
+}
+
+async function confirmDraft() {
+  if (busy.value || !draft.value) return;
+  busy.value = true;
+  error.value = "";
+  try {
+    await api("/api/ledger", { method: "POST", body: [draft.value] });
+    if (owner !== currentUser.value?.id) return;
+    draft.value = null;
+    answer.value = null;
+    deleteDraft(slot, owner);
+    notice.value = "已确认记账。";
+    emit("saved");
+  } catch (err) { error.value = err.message; }
+  finally { busy.value = false; }
 }
 </script>
 
 <style scoped>
-.query-agent-badge { display: inline-flex; align-items: center; gap: 4px; color: #a0a0ac; font-size: 10px; }
-.query-helper, .query-scope { font-size: 11px; color: #a2a2af; line-height: 1.8; margin: 14px 0 0; }
-.query-answer-text { font-size: 14px; line-height: 1.95; color: #6f6f7c; white-space: pre-wrap; margin: 0 0 18px; }
-.query-steps { border: 1px solid #eaeaf0; border-radius: 11px; padding: 0 14px; background: #fcfcfe; }
-.query-steps summary { list-style: none; display: flex; align-items: center; gap: 6px; padding: 12px 0; font-size: 11px; color: #9999a8; cursor: pointer; }
-.query-steps summary::-webkit-details-marker { display: none; }
-.query-steps summary > svg:last-child { margin-left: auto; }
-.query-steps ol { list-style: none; padding: 0; margin: 0 0 13px; }
-.query-steps li { display: flex; gap: 10px; padding: 10px 0; border-top: 1px solid #f0f0f5; }
-.query-steps li > span { display: grid; place-items: center; width: 20px; height: 20px; border-radius: 6px; background: #f0f0f7; color: #aeaec0; font-size: 10px; flex-shrink: 0; }
-.query-steps strong { font-size: 11px; font-weight: 400; color: #898997; }
-.query-steps small { display: block; margin-top: 5px; font-size: 10px; color: #adadbc; }
-.query-metrics { margin-top: 13px; }
-.query-metrics strong { font-size: 20px; }
-.query-spin { animation: query-spin 1s linear infinite; }
-@keyframes query-spin { to { transform: rotate(360deg); } }
+.query-helper, details { color: var(--muted); font-size: .85rem; }
+table { width: 100%; font-size: .85rem; border-collapse: collapse; }
+th, td { text-align: right; padding: .4rem .15rem; }
+th:first-child { text-align: left; }
+.query-answer-text { white-space: pre-wrap; }
 </style>
