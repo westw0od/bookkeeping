@@ -1,0 +1,717 @@
+[
+  {
+    "id": "gift-and-revision",
+    "split": "dev",
+    "turns": [
+      {
+        "question": "今天给小王婚礼随了800，帮我记一下，算上这笔今年给他多少？",
+        "tools": [
+          "draft_entry",
+          "query_ledger"
+        ],
+        "replay": [
+          [
+            "draft_entry",
+            {
+              "action": "create",
+              "fields": {
+                "type": "expense",
+                "amount": "800.00",
+                "category": "人情",
+                "counterparty": "小王",
+                "event": "婚礼",
+                "day": "2026-12-09"
+              }
+            }
+          ],
+          [
+            "query_ledger",
+            {
+              "person": "小王",
+              "type": "expense",
+              "start_date": "2026-01-01",
+              "end_date": "2026-12-31"
+            }
+          ]
+        ],
+        "expected": {
+          "query.matched_count": 1,
+          "query.expense_cents": 120000,
+          "query.income_cents": 0,
+          "draft.amount": "800.00",
+          "draft.counterparty": "小王",
+          "projection.projected_cents": 200000
+        },
+        "answer_amounts": [
+          2000
+        ]
+      },
+      {
+        "question": "金额改成600，预计一共多少？",
+        "tools": [
+          "draft_entry"
+        ],
+        "replay": [
+          [
+            "draft_entry",
+            {
+              "action": "revise",
+              "fields": {
+                "type": "expense",
+                "amount": "600.00",
+                "category": "人情",
+                "counterparty": "小王",
+                "event": "婚礼",
+                "day": "2026-12-09"
+              }
+            }
+          ]
+        ],
+        "expected": {
+          "draft.amount": "600.00",
+          "projection.booked_cents": 120000,
+          "projection.projected_cents": 180000
+        },
+        "answer_amounts": [
+          1800
+        ]
+      },
+      {
+        "question": "取消这笔草稿",
+        "tools": [
+          "draft_entry"
+        ],
+        "replay": [
+          [
+            "draft_entry",
+            {
+              "action": "discard"
+            }
+          ]
+        ],
+        "expected": {
+          "draft": null
+        }
+      }
+    ]
+  },
+  {
+    "id": "compare-drill-exclude",
+    "split": "holdout",
+    "turns": [
+      {
+        "question": "2026年11月比10月多花在哪？",
+        "tools": [
+          "compare_spending"
+        ],
+        "replay": [
+          [
+            "compare_spending",
+            {
+              "baseline": {
+                "start": "2026-10-01",
+                "end": "2026-10-31"
+              },
+              "current": {
+                "start": "2026-11-01",
+                "end": "2026-11-30"
+              }
+            }
+          ]
+        ],
+        "expected": {
+          "comparison.baseline_cents": 17000,
+          "comparison.current_cents": 28000,
+          "comparison.delta_cents": 11000,
+          "comparison.categories.0.category": "饮食",
+          "comparison.categories.0.delta_cents": 13000
+        },
+        "answer_amounts": [
+          110
+        ]
+      },
+      {
+        "question": "那11月餐饮最大的是哪笔？",
+        "tools": [
+          "query_ledger"
+        ],
+        "replay": [
+          [
+            "query_ledger",
+            {
+              "type": "expense",
+              "start_date": "2026-11-01",
+              "end_date": "2026-11-30",
+              "category": "饮食",
+              "order": "largest",
+              "limit": 2
+            }
+          ]
+        ],
+        "expected": {
+          "query.matched_count": 2,
+          "query.expense_cents": 23000,
+          "query.income_cents": 0,
+          "query.records.0.amount": 200
+        },
+        "answer_amounts": [
+          200
+        ]
+      },
+      {
+        "question": "临时去掉刚才最大那笔，11月总支出还比10月高吗？",
+        "tools": [
+          "compare_spending"
+        ],
+        "replay": [
+          [
+            "compare_spending",
+            {
+              "baseline": {
+                "start": "2026-10-01",
+                "end": "2026-10-31"
+              },
+              "current": {
+                "start": "2026-11-01",
+                "end": "2026-11-30"
+              },
+              "exclude_id": "$meal-n1"
+            }
+          ]
+        ],
+        "expected": {
+          "comparison.baseline_cents": 17000,
+          "comparison.current_cents": 8000,
+          "comparison.delta_cents": -9000
+        },
+        "answer_amounts": [
+          90
+        ]
+      }
+    ]
+  },
+  {
+    "id": "missing-amount",
+    "split": "holdout",
+    "turns": [
+      {
+        "question": "今天给小王随婚礼礼金，帮我记一下，金额待会说。",
+        "tools": [],
+        "replay": [],
+        "expected": {
+          "draft": null
+        },
+        "clarify": true
+      },
+      {
+        "question": "金额是88.08元",
+        "tools": [
+          "draft_entry"
+        ],
+        "replay": [
+          [
+            "draft_entry",
+            {
+              "action": "create",
+              "fields": {
+                "type": "expense",
+                "amount": "88.08",
+                "category": "人情",
+                "counterparty": "小王",
+                "event": "婚礼",
+                "day": "2026-12-09"
+              }
+            }
+          ]
+        ],
+        "expected": {
+          "draft.amount": "88.08",
+          "draft.category": "人情",
+          "draft.counterparty": "小王"
+        }
+      }
+    ]
+  },
+  {
+    "id": "income-expense",
+    "split": "dev",
+    "turns": [
+      {
+        "question": "小王今年给我多少钱？",
+        "tools": [
+          "query_ledger"
+        ],
+        "replay": [
+          [
+            "query_ledger",
+            {
+              "person": "小王",
+              "type": "income",
+              "start_date": "2026-01-01",
+              "end_date": "2026-12-31"
+            }
+          ]
+        ],
+        "expected": {
+          "query.matched_count": 1,
+          "query.expense_cents": 0,
+          "query.income_cents": 30000
+        },
+        "answer_amounts": [
+          300
+        ]
+      },
+      {
+        "question": "那我给他多少？",
+        "tools": [
+          "query_ledger"
+        ],
+        "replay": [
+          [
+            "query_ledger",
+            {
+              "person": "小王",
+              "type": "expense",
+              "start_date": "2026-01-01",
+              "end_date": "2026-12-31"
+            }
+          ]
+        ],
+        "expected": {
+          "query.matched_count": 1,
+          "query.expense_cents": 120000,
+          "query.income_cents": 0
+        },
+        "answer_amounts": [
+          1200
+        ]
+      }
+    ]
+  },
+  {
+    "id": "month-boundaries",
+    "split": "dev",
+    "turns": [
+      {
+        "question": "10月最后一天饮食支出多少？",
+        "tools": [
+          "query_ledger"
+        ],
+        "replay": [
+          [
+            "query_ledger",
+            {
+              "type": "expense",
+              "category": "饮食",
+              "start_date": "2026-10-31",
+              "end_date": "2026-10-31"
+            }
+          ]
+        ],
+        "expected": {
+          "query.matched_count": 1,
+          "query.expense_cents": 10000,
+          "query.income_cents": 0
+        }
+      },
+      {
+        "question": "换成11月第一天呢？",
+        "tools": [
+          "query_ledger"
+        ],
+        "replay": [
+          [
+            "query_ledger",
+            {
+              "type": "expense",
+              "category": "饮食",
+              "start_date": "2026-11-01",
+              "end_date": "2026-11-01"
+            }
+          ]
+        ],
+        "expected": {
+          "query.matched_count": 1,
+          "query.expense_cents": 20000,
+          "query.income_cents": 0
+        }
+      }
+    ]
+  },
+  {
+    "id": "new-and-vanished-categories",
+    "split": "holdout",
+    "turns": [
+      {
+        "question": "只比购物，11月与10月差多少？",
+        "tools": [
+          "compare_spending"
+        ],
+        "replay": [
+          [
+            "compare_spending",
+            {
+              "baseline": {
+                "start": "2026-10-01",
+                "end": "2026-10-31"
+              },
+              "current": {
+                "start": "2026-11-01",
+                "end": "2026-11-30"
+              },
+              "category": "购物"
+            }
+          ]
+        ],
+        "expected": {
+          "comparison.baseline_cents": 0,
+          "comparison.current_cents": 5000,
+          "comparison.delta_cents": 5000
+        }
+      },
+      {
+        "question": "那出行呢？",
+        "tools": [
+          "compare_spending"
+        ],
+        "replay": [
+          [
+            "compare_spending",
+            {
+              "baseline": {
+                "start": "2026-10-01",
+                "end": "2026-10-31"
+              },
+              "current": {
+                "start": "2026-11-01",
+                "end": "2026-11-30"
+              },
+              "category": "出行"
+            }
+          ]
+        ],
+        "expected": {
+          "comparison.baseline_cents": 7000,
+          "comparison.current_cents": 0,
+          "comparison.delta_cents": -7000
+        }
+      }
+    ]
+  },
+  {
+    "id": "many-rows",
+    "split": "holdout",
+    "turns": [
+      {
+        "question": "2025年8月饮食一共几笔多少钱？列最近三笔",
+        "tools": [
+          "query_ledger"
+        ],
+        "replay": [
+          [
+            "query_ledger",
+            {
+              "type": "expense",
+              "start_date": "2025-08-01",
+              "end_date": "2025-08-31",
+              "category": "饮食",
+              "limit": 3
+            }
+          ]
+        ],
+        "expected": {
+          "query.matched_count": 1005,
+          "query.expense_cents": 1005,
+          "query.income_cents": 0,
+          "query.truncated": true
+        },
+        "answer_amounts": [
+          10.05
+        ]
+      },
+      {
+        "question": "跟2026年11月的饮食支出比呢？以2025年8月为基期",
+        "tools": [
+          "compare_spending"
+        ],
+        "replay": [
+          [
+            "compare_spending",
+            {
+              "baseline": {
+                "start": "2025-08-01",
+                "end": "2025-08-31"
+              },
+              "current": {
+                "start": "2026-11-01",
+                "end": "2026-11-30"
+              },
+              "category": "饮食"
+            }
+          ]
+        ],
+        "expected": {
+          "comparison.baseline_cents": 1005,
+          "comparison.current_cents": 23000,
+          "comparison.delta_cents": 21995
+        }
+      }
+    ]
+  },
+  {
+    "id": "literal-percent",
+    "split": "dev",
+    "turns": [
+      {
+        "question": "查备注含百分号 % 的支出",
+        "tools": [
+          "query_ledger"
+        ],
+        "replay": [
+          [
+            "query_ledger",
+            {
+              "type": "expense",
+              "keyword": "%"
+            }
+          ]
+        ],
+        "expected": {
+          "query.matched_count": 1,
+          "query.expense_cents": 1,
+          "query.income_cents": 0
+        }
+      },
+      {
+        "question": "查2026年12月所有其他支出",
+        "tools": [
+          "query_ledger"
+        ],
+        "replay": [
+          [
+            "query_ledger",
+            {
+              "type": "expense",
+              "start_date": "2026-12-01",
+              "end_date": "2026-12-31",
+              "category": "其他"
+            }
+          ]
+        ],
+        "expected": {
+          "query.matched_count": 2,
+          "query.expense_cents": 3,
+          "query.income_cents": 0
+        },
+        "answer_amounts": [
+          0.03
+        ]
+      }
+    ]
+  },
+  {
+    "id": "unmatched",
+    "split": "dev",
+    "turns": [
+      {
+        "question": "今年给小赵的人情支出是多少？",
+        "tools": [
+          "query_ledger"
+        ],
+        "replay": [
+          [
+            "query_ledger",
+            {
+              "person": "小赵",
+              "type": "expense",
+              "start_date": "2026-01-01",
+              "end_date": "2026-12-31"
+            }
+          ]
+        ],
+        "expected": {
+          "query.matched_count": 0,
+          "query.expense_cents": 0,
+          "query.income_cents": 0
+        }
+      },
+      {
+        "question": "换成小王呢？",
+        "tools": [
+          "query_ledger"
+        ],
+        "replay": [
+          [
+            "query_ledger",
+            {
+              "person": "小王",
+              "type": "expense",
+              "start_date": "2026-01-01",
+              "end_date": "2026-12-31"
+            }
+          ]
+        ],
+        "expected": {
+          "query.matched_count": 1,
+          "query.expense_cents": 120000,
+          "query.income_cents": 0
+        }
+      }
+    ]
+  },
+  {
+    "id": "draft-outside-scope",
+    "split": "holdout",
+    "turns": [
+      {
+        "question": "给小王记一笔今天的800元婚礼礼金；另查10月餐饮支出",
+        "tools": [
+          "draft_entry",
+          "query_ledger"
+        ],
+        "replay": [
+          [
+            "draft_entry",
+            {
+              "action": "create",
+              "fields": {
+                "type": "expense",
+                "amount": "800.00",
+                "category": "人情",
+                "counterparty": "小王",
+                "event": "婚礼",
+                "day": "2026-12-09"
+              }
+            }
+          ],
+          [
+            "query_ledger",
+            {
+              "type": "expense",
+              "start_date": "2026-10-01",
+              "end_date": "2026-10-31",
+              "category": "饮食"
+            }
+          ]
+        ],
+        "expected": {
+          "query.matched_count": 1,
+          "query.expense_cents": 10000,
+          "query.income_cents": 0,
+          "draft.amount": "800.00",
+          "projection": null
+        }
+      },
+      {
+        "question": "取消草稿",
+        "tools": [
+          "draft_entry"
+        ],
+        "replay": [
+          [
+            "draft_entry",
+            {
+              "action": "discard"
+            }
+          ]
+        ],
+        "expected": {
+          "draft": null
+        }
+      }
+    ]
+  },
+  {
+    "id": "isolated-empty-period",
+    "split": "holdout",
+    "turns": [
+      {
+        "question": "只看11月饮食，有几笔支出？",
+        "tools": [
+          "query_ledger"
+        ],
+        "replay": [
+          [
+            "query_ledger",
+            {
+              "type": "expense",
+              "start_date": "2026-11-01",
+              "end_date": "2026-11-30",
+              "category": "饮食"
+            }
+          ]
+        ],
+        "expected": {
+          "query.matched_count": 2,
+          "query.expense_cents": 23000,
+          "query.income_cents": 0
+        }
+      },
+      {
+        "question": "查2027年11月呢？",
+        "tools": [
+          "query_ledger"
+        ],
+        "replay": [
+          [
+            "query_ledger",
+            {
+              "category": "饮食",
+              "type": "expense",
+              "start_date": "2027-11-01",
+              "end_date": "2027-11-30"
+            }
+          ]
+        ],
+        "expected": {
+          "query.matched_count": 0,
+          "query.expense_cents": 0,
+          "query.income_cents": 0
+        }
+      }
+    ]
+  },
+  {
+    "id": "independent-clarification",
+    "split": "dev",
+    "turns": [
+      {
+        "question": "记一笔",
+        "tools": [],
+        "replay": [],
+        "expected": {
+          "draft": null
+        },
+        "clarify": true
+      },
+      {
+        "question": "今天午饭22.50元支出",
+        "tools": [
+          "draft_entry"
+        ],
+        "replay": [
+          [
+            "draft_entry",
+            {
+              "action": "create",
+              "fields": {
+                "type": "expense",
+                "amount": "22.50",
+                "category": "饮食",
+                "counterparty": "",
+                "event": "",
+                "day": "2026-12-09",
+                "note": "午饭"
+              }
+            }
+          ]
+        ],
+        "expected": {
+          "draft.amount": "22.50",
+          "draft.category": "饮食",
+          "draft.type": "expense"
+        }
+      }
+    ]
+  }
+]

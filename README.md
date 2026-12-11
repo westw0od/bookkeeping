@@ -235,20 +235,40 @@ $bookkeepingTunnel = Get-Content -Raw .local/tunnel.json | ConvertFrom-Json
 
 正式部署可在拥有稳定公网入口后配置 ACME 自动续期。Let's Encrypt 已支持短期 IP 地址证书，但仍需可验证的公网入口及自动续期，临时平台地址不由本项目控制证书签发者。
 
-## 单 Agent 账本助手
+## 双 Agent 账本助手
 
-首页「账本助手」支持连续提问，通过 `POST /api/agent/chat` 使用三个工具：
+首页「账本助手」通过 `POST /api/agent/chat` 提供连续对话，采用 **规则优先 + LLM 兜底路由 + 双 Agent 隔离 + 习惯记忆 + 数字校验护栏** 架构（代码见 `backend/dual_agent.py`、`backend/answer_guard.py`）：
 
-- `draft_entry` 生成、修改或取消一张待确认草稿。确认按钮沿用账本写入接口和同一客户端 UUID。修改金额后会重新计算匹配范围内的预计合计。
-- `query_ledger` 按当前账号查询有效账单，支持金额排序和有限明细，汇总覆盖全部匹配记录。
-- `compare_spending` 在数据库中按分类比较两个北京时间日期段。响应含两期总额、各类差额（整数分）和临时排除的明细 ID。
+- **路由层**：先走确定性规则路由（覆盖明确记账、草稿修改/取消、纯查询与“别记账”类陷阱），仅对复合意图或模糊表达回退到轻量 LLM 路由，输出 `write`、`read` 或 `both`；无法确定时默认走只读分析。
+- **记账 Agent（RecordAgent）**：仅绑定 `draft_entry` 工具，负责新建、修改或取消待确认草稿，无法查询或写入已入账账单；确认按钮沿用账本写入接口和同一客户端 UUID 保证幂等。
+- **分析 Agent（AnalystAgent）**：仅绑定 `query_ledger` 和 `compare_spending` 两个只读工具，物理上无法触发草稿写入。支持按金额排序、跨期分类对比（整数分汇总）和临时排除明细。
+- **复合意图串行**：如「今天给小李随了500，记一下，算上这笔今年一共给他多少？」，先由记账 Agent 生成草稿，再由分析 Agent 在更新后的会话状态上查询并计算含草稿预计合计（`projection`）。
+- **个人习惯记忆**：按当前账号读取自定义分类（`PersonalCategory`）及历史账单中高频“备注/往来人 → 分类”映射，动态注入提示词（如「瑞幸 → 咖啡」「滴滴 → 通勤」「猫粮 → 宠物」）。
+- **数字校验护栏**：回答生成后校验其中出现的金额是否均可追溯到本轮工具返回、草稿或上下文，发现无依据金额时自动触发一次重写。
 
-可试「今天给小王婚礼随了800，帮我记一下，算上这笔今年共给他多少？」→「改成600」。或「今年11月比10月多花在哪？」→「餐饮最大的哪几笔？」→「临时去掉最大那笔再比」。
+后续请求在 `{question, context}` 中带回上次返回的 Fernet 加密上下文。服务端校验账号归属，草稿按账号保存在当前设备。原有只读 `/api/agent/query` 继续兼容旧客户端。
 
-后续请求在 `{question, context}` 中带回上次返回的加密上下文。服务端校验账号归属，使用最近两轮问答、筛选条件和有限的账单引用。草稿按账号和服务器保存在当前设备。每次请求最多四轮工具调用、六次工具执行和一次最终总结，总等待上限 60 秒。原有只读 `/api/agent/query` 继续兼容旧客户端。
+### 合成数据与分版本评测
 
-### 合成数据与评测
+评测脚本 `backend/evals/run.py` 支持通过 `--arch {single,dual,memory,full}` 在同一份合成数据上对比各迭代版本：
 
-安装后端依赖后执行 `python backend/evals/run.py`。固定账本见 `backend/evals/ledger.json`，包含一组 1,005 条连续小额交易，以及两个账号、已撤销记录和上海时区的月界样例。`backend/evals/scenarios.json` 给出各轮输入、预期工具集合、期望金额/草稿状态与回放调用。固定评测日期为 2026-12-09，测试使用独立的内存 SQLite 账本。
+- 固定账本共 1,482 条记录（`backend/evals/ledger.json` + `backend/evals/ledger_carol.json`），包含 1,005 条连续小额交易、全年个人消费与人情往来、自定义分类（咖啡/通勤/宠物）、已撤销记录、多账号隔离和上海时区月界样例。
+- 评测集共 151 个场景 / 202 轮（dev 94 轮，holdout 108 轮，由 `backend/evals/build_scenarios.py` 独立计算真值生成 `backend/evals/scenarios.json`），覆盖基础记账、习惯分类、草稿改删、缺字段追问、查询、多轮指代、跨期对比、复合意图、误写陷阱与越权/注入防御。
 
-默认模式按标注回放工具调用，验证工具输出和跨轮状态。设置环境变量 `BOOKKEEPING_EVAL_KEY`，执行 `python backend/evals/run.py --live --provider sdu --model SDU-AI/DeepSeek-V4-Flash --split holdout` 可单独评测真实模型。真实模式只向模型提供场景问题和正常工具结果，报告逐题结果、精确工具匹配率、全会话通过数、调用次数、中位/P95 耗时，以及供应商实际报告的 Token。金额文本检查仅覆盖标注的关键数字；解释是否有充分账单依据仍需审阅。MySQL 下的确认、重试和账号隔离另见 `backend/tests/test_ledger_assistant.py`。
+默认模式按标注回放工具调用（`python backend/evals/run.py --arch full`）；设置 `BOOKKEEPING_EVAL_KEY` 后可复现真实模型评测：
+
+```bash
+python backend/evals/run.py --live --arch single --provider sdu --model SDU-AI/DeepSeek-V4-Flash
+python backend/evals/run.py --live --arch dual   --provider sdu --model SDU-AI/DeepSeek-V4-Flash
+python backend/evals/run.py --live --arch full   --provider sdu --model SDU-AI/DeepSeek-V4-Flash
+```
+
+在 `SDU-AI/DeepSeek-V4-Flash`（`temperature=0`）上的全量 202 轮实测结果：
+
+| 版本 | 整轮通过率（202 轮） | Holdout（108 轮） | 习惯分类（12 轮） | 草稿字段准确率 | 路由准确率 / 规则占比 | 平均 Token / 轮 | 中位 / P95 耗时 |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| V2 单 Agent（`single`） | 91.58%（185/202） | 95.37%（103/108） | 0.0%（0/12） | 95.65% | — | 4,564（输入 4,214） | 9.15s / 19.89s |
+| V3 双 Agent（`dual`） | 89.60%（181/202） | 92.59%（100/108） | 0.0%（0/12） | 95.65% | 100% / 93.56% | 3,535（**-22.5%**） | 8.72s / 24.22s |
+| V5 双 Agent+记忆+护栏（`full`） | **96.53%**（195/202） | **97.22%**（105/108） | **100.0%**（12/12） | **100.0%** | 100% / 93.56% | **3,532**（**-22.6%**） | 9.27s / 25.10s |
+
+MySQL 下的确认、重试和账号隔离集成测试另见 `backend/tests/test_ledger_assistant.py`，双 Agent 与护栏单元测试见 `backend/unit_tests/test_dual_agent.py`。

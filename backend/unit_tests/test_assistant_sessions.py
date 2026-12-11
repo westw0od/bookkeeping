@@ -89,7 +89,7 @@ def test_continuation_owner_draft_identity_and_discard(client, monkeypatch):
 def test_invalid_operations_return_no_ledger_result(client, monkeypatch, name, args):
     monkeypatch.setattr(ledger_assistant, "call_chat_message", one_call(name, args))
     result = send(client, "测试参数").json()
-    assert result["steps"] == [{"tool": name, "status": "error"}]
+    assert [{k: step[k] for k in ("tool", "status")} for step in result["steps"]] == [{"tool": name, "status": "error"}]
     assert result["draft"] is None and "query" not in result and "comparison" not in result
 
 

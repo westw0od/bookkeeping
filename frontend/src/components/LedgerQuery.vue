@@ -11,8 +11,9 @@
     <p v-if="notice" role="status">{{ notice }}</p>
     <div v-if="answer" class="ledger-answer">
       <p class="query-answer-text">{{ answer.summary }}</p>
+      <p v-if="answer.agents" class="query-helper">由{{ answer.agents.map(a => agentNames[a]).join(' → ') }}处理<template v-if="answer.number_check === 'revised'"> · 金额已按账单核对</template></p>
       <details v-if="answer.steps.length"><summary>执行步骤 · {{ answer.steps.length }}</summary>
-        <ol><li v-for="(step, i) in answer.steps" :key="i">{{ toolNames[step.tool] || '未知工具' }} · {{ step.status === 'ok' ? '完成' : '参数待修正' }}</li></ol>
+        <ol><li v-for="(step, i) in answer.steps" :key="i"><template v-if="step.agent">{{ agentNames[step.agent] }} · </template>{{ toolNames[step.tool] || '未知工具' }} · {{ step.status === 'ok' ? '完成' : '参数待修正' }}</li></ol>
       </details>
       <template v-if="answer.query">
         <p>匹配 {{ answer.query.matched_count }} 笔 · 收入 {{ money(answer.query.income) }} · 支出 {{ money(answer.query.expense) }} · 结余 {{ money(answer.query.balance) }}</p>
@@ -52,6 +53,7 @@ const restored = readDraft(slot)?.data;
 const context = ref(restored?.context || null), draft = ref(restored?.draft || null);
 const question = ref(""), busy = ref(false), error = ref(""), notice = ref("");
 const toolNames = { draft_entry: "记账草稿", query_ledger: "查账", compare_spending: "分类对比" };
+const agentNames = { record: "记账 Agent", analyst: "分析 Agent" };
 const money = value => '¥' + Number(value).toFixed(2);
 const cents = value => money(value / 100);
 const period = value => value.start + " 至 " + value.end;
