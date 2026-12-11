@@ -3,9 +3,12 @@
 No tool writes to the ledger; drafts are only booked when the user presses confirm.
 """
 import asyncio
+from collections import deque
 import json
+import os
 from datetime import date, datetime, time
 from decimal import Decimal
+from time import monotonic
 from typing import Literal
 from uuid import UUID, uuid4
 from zoneinfo import ZoneInfo
@@ -25,6 +28,23 @@ from security import current_user
 
 SHANGHAI = ZoneInfo("Asia/Shanghai")
 router = APIRouter(prefix="/api/agent", tags=["账本助手"])
+CHAT_RATE_LIMIT = int(os.getenv("ASSISTANT_RATE_LIMIT", "20"))
+CHAT_RATE_WINDOW = int(os.getenv("ASSISTANT_RATE_WINDOW", "60"))
+_chat_hits: dict[str, deque[float]] = {}
+
+
+def throttle_chat(user_id: str, *, limit: int | None = None, window: int | None = None):
+    cap = CHAT_RATE_LIMIT if limit is None else limit
+    span = CHAT_RATE_WINDOW if window is None else window
+    if cap <= 0:
+        return
+    now_ts = monotonic()
+    bucket = _chat_hits.setdefault(user_id, deque())
+    while bucket and now_ts - bucket[0] >= span:
+        bucket.popleft()
+    if len(bucket) >= cap:
+        raise HTTPException(429, "请求过于频繁，请稍后再试")
+    bucket.append(now_ts)
 
 
 class StrictInput(BaseModel):
@@ -238,6 +258,7 @@ async def tool_loop(chat, config, instructions, payload, names, db, owner, state
 
 @router.post("/chat")
 async def assistant_turn(payload: Turn, user: User = Depends(current_user), db: Session = Depends(get_db)):
+    throttle_chat(user.id)
     config = active_config(db, user)
     if not config:
         raise HTTPException(503, "请先配置支持工具调用的默认 API Key")

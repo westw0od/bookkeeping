@@ -47,8 +47,8 @@ def rule_route(question, state):
         return "read"  # "11月吃饭花了多少" asks about the ledger even with a spending verb
     if command or verb:
         return "write"
-    if AMOUNT.search(text) and len(text) <= 40:
-        return "write"  # "瑞幸 15.9", "早餐 8 块"
+    if AMOUNT.search(text) and len(text) <= 40 and re.search(r"[\u4e00-\u9fffA-Za-z]", re.sub(r"[元块¥￥]", "", text)):
+        return "write"  # "瑞幸 15.9", "早餐 8 块" (bare numbers like "123456" fall through to LLM)
     return None
 
 

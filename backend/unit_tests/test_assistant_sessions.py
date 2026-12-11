@@ -44,8 +44,10 @@ def client(monkeypatch):
             yield db
     monkeypatch.setitem(app.dependency_overrides, get_db, session)
     # No application lifespan here: production startup explicitly verifies MySQL migration state.
+    ledger_assistant._chat_hits.clear()
     http = TestClient(app)
     yield http
+    ledger_assistant._chat_hits.clear()
     http.close()
     engine.dispose()
 
@@ -95,3 +97,16 @@ def test_invalid_operations_return_no_ledger_result(client, monkeypatch, name, a
 
 def test_unauthenticated_cannot_start_session(client):
     assert client.post("/api/agent/chat", json={"question": "查账"}).status_code == 401
+
+
+def test_chat_rate_limit_isolates_per_user(client, monkeypatch):
+    monkeypatch.setattr(ledger_assistant, "CHAT_RATE_LIMIT", 2)
+    monkeypatch.setattr(ledger_assistant, "CHAT_RATE_WINDOW", 60)
+    async def ok_reply(messages, config, **kwargs):
+        return {"role": "assistant", "content": "好的。"}
+    monkeypatch.setattr(ledger_assistant, "call_chat_message", ok_reply)
+    assert send(client, "你好", owner="alice").status_code == 200
+    assert send(client, "你好", owner="alice").status_code == 200
+    assert send(client, "你好", owner="alice").status_code == 429
+    # Another account has its own quota bucket.
+    assert send(client, "你好", owner="bob").status_code == 200
