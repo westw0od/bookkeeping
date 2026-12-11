@@ -249,7 +249,7 @@ def summarize(details, live):
 
 
 async def evaluate(opts):
-    scenarios = json.loads((ROOT / "scenarios.json").read_text())
+    scenarios = json.loads((Path(opts.scenarios) if opts.scenarios else ROOT / "scenarios.json").read_text())
     if opts.split != "all":
         scenarios = [c for c in scenarios if c["split"] == opts.split]
     if opts.only:
@@ -304,4 +304,5 @@ if __name__ == "__main__":
     parser.add_argument("--concurrency", type=int, default=4)
     parser.add_argument("--only", help="comma-separated scenario id prefixes")
     parser.add_argument("--out", help="write the full JSON report here and print only the summary")
+    parser.add_argument("--scenarios", help="path to an alternative scenarios JSON file")
     raise SystemExit(asyncio.run(evaluate(parser.parse_args())))

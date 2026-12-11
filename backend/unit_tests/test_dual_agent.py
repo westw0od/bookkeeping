@@ -58,6 +58,12 @@ def scripted(*replies, route=None):
     ("999.99元", {}, None),
     ("asdfghjkl", {}, None),
     ("？？？", {}, "read"),
+    ("10月那段成都相关的旅游支出列出来", {}, "read"),
+    ("6月的出行按金额从大到小列3条", {}, "read"),
+    ("那也先别记了，撤草稿", {"draft": {"id": "x"}}, "write"),
+    ("先查我上周面馆花了多少，再补昨晚在面馆花的22元", {}, None),
+    ("把电影换成不限备注，再拉到今年全部已入账", {}, "read"),
+    ("别把‘今天买电影票花了85’记进去，我是要看上周电影相关的娱乐支出", {}, "read"),
 ])
 def test_rule_router(question, state, expected):
     assert rule_route(question, state) == expected

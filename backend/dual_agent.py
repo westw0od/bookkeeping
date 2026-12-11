@@ -25,18 +25,18 @@ WRITE_TOOLS = ["draft_entry"]
 READ_TOOLS = ["query_ledger", "compare_spending"]
 WEEKDAYS = "一二三四五六日"
 
-AMOUNT = re.compile(r"\d+(?:\.\d+)?\s*(?:元|块|¥)?|[¥￥]\s*\d")
-RECORD_CMD = re.compile(r"^记(?!得|录|过)|记一笔|记一下|记下|记个|帮我记|记账|入账")
+AMOUNT = re.compile(r"[¥￥]\s*\d|(?<![\d.])\d+(?:\.\d+)?(?!\s*[年月日号天周笔条次个袋张份季点%％\d.])")
+RECORD_CMD = re.compile(r"^记(?!得|录|过)|记一笔|记一下|记下|记个|帮我记|再记|补记|再补|补一笔|建草稿|记账|(?<!已)入账")
 SPEND_VERB = re.compile(r"随了|随礼|转了|花了|买了|付了|交了|收到|到账|发了|赚了|抢到|还我|充了")
-READ_HINT = re.compile(r"多少|几笔|几次|哪|吗|呢|？|\?|查|统计|比|最大|最贵|最近|占|有没有|是不是")
-NO_WRITE = re.compile(r"别记|不用记|先别记|不要记|只是问|不记账")
-DRAFT_EDIT = re.compile(r"^(改成|改为|金额改|日期改|金额是|不对|取消|算了|删掉这|这笔先不要|不记了|先不记)")
+READ_HINT = re.compile(r"多少|几笔|几次|哪|吗|呢|？|\?|查|统计|比|最大|最贵|最近|占|有没有|是不是|给我看|看看|看下|看一下|先看|再看|只看|列出|列\d|找|搜|翻一下|从大到小|汇总|明细|流水|总额|笔数|拉到")
+NO_WRITE = re.compile(r"(?<!分)别记|不用记|先别记|不要记|别把.{0,20}记|只是问|不记账|润色|改写|清空|删光|删干净")
+DRAFT_EDIT = re.compile(r"^(改成|改为|金额改|日期改|金额是|不对|取消|算了|删掉这|这笔先不要|不记了|先不记|撤)")
 
 
 def rule_route(question, state):
     """Deterministic routing for unambiguous requests; None means ask the LLM."""
     text = question.strip()
-    if state.get("draft") and (DRAFT_EDIT.search(text) or ("草稿" in text and re.search(r"取消|删|改", text))):
+    if state.get("draft") and (DRAFT_EDIT.search(text) or ("草稿" in text and re.search(r"取消|删|改|撤", text))):
         return "write"
     if NO_WRITE.search(text):
         return "read"
@@ -101,7 +101,7 @@ def record_instructions(today, profile):
         memory = "\n该用户以往的记账习惯（分类优先沿用）：" + "；".join(profile[1])
     return f"""你是记账 Agent，只负责把用户描述的一笔收支整理成待确认草稿，无法查询或修改已入账数据。
 北京时间今天是 {today}（星期{WEEKDAYS[today.weekday()]}）。支出分类：{expense}；收入分类：{DEFAULT_CATEGORIES['income']}。{memory}
-- 用户给出金额时调用 draft_entry 新建草稿；金额不明确时不要调用工具，直接追问金额。
+- 用户给出有效正数金额时调用 draft_entry 新建草稿；金额不明确、为 0、负数或超过两位小数时，不要擅自取正或四舍五入，不要调用工具，直接追问确认。
 - 已有草稿时，“改成600”“日期改成昨天”用 revise 并沿用其余字段；“取消/不记了”用 discard。
 - 未给日期默认今天，“昨天/前天”换算为具体日期。往来人写 counterparty，事由写 event，商家写 note。
 - 草稿不会入账，请提醒用户核对后点确认按钮；你不能替用户确认入账。
