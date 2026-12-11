@@ -7,8 +7,8 @@ android {
         applicationId "com.westw0od.bookkeeping"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
-        versionCode 11
-        versionName "2.4.3"
+        versionCode 12
+        versionName "2.6.0"
         manifestPlaceholders = [cleartextTraffic: "false"]
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         aaptOptions {
@@ -17,11 +17,25 @@ android {
             ignoreAssetsPattern '!.svn:!.git:!.ds_store:!*.scc:.*:!CVS:!thumbs.db:!picasa.ini:!*~'
         }
     }
+    signingConfigs {
+        release {
+            def ks = System.getenv("BOOKKEEPING_KEYSTORE_PATH")
+            if (ks) {
+                storeFile file(ks)
+                storePassword System.getenv("BOOKKEEPING_KEYSTORE_PASSWORD")
+                keyAlias System.getenv("BOOKKEEPING_KEY_ALIAS")
+                keyPassword System.getenv("BOOKKEEPING_KEY_PASSWORD")
+            }
+        }
+    }
     buildTypes {
         debug {
             manifestPlaceholders = [cleartextTraffic: "true"]
         }
         release {
+            if (System.getenv("BOOKKEEPING_KEYSTORE_PATH")) {
+                signingConfig signingConfigs.release
+            }
             minifyEnabled false
             proguardFiles getDefaultProguardFile('proguard-android.txt'), 'proguard-rules.pro'
         }
